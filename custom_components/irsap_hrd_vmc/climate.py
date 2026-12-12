@@ -65,7 +65,7 @@ class IrsapHrdClimate(CoordinatorEntity[IrsapHrdCoordinator], ClimateEntity):
 
     _attr_has_entity_name = True
     _attr_translation_key = "vmc_climate"
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_target_temperature_step = 0.5
     _attr_min_temp = 10.0
     _attr_max_temp = 32.0
@@ -92,7 +92,7 @@ class IrsapHrdClimate(CoordinatorEntity[IrsapHrdCoordinator], ClimateEntity):
         )
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         """Restituisce la temperatura attuale rilevata dalla sonda di ripresa ambiente."""
         raw = self.coordinator.data.get(REG_TEMP_RIPRESA)
         val = to_signed_int16(raw)
@@ -104,7 +104,7 @@ class IrsapHrdClimate(CoordinatorEntity[IrsapHrdCoordinator], ClimateEntity):
         return self.coordinator.data.get(REG_UMIDITA_RIPRESA)
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         """Restituisce la temperatura target in base alla modalità attiva (Estate o Inverno)."""
         estate = self.coordinator.data.get(REG_ESTATE_INVERNO, 0)
         reg = REG_SET_REG_ESTIVO if estate == 1 else REG_SET_REG_INVERNALE

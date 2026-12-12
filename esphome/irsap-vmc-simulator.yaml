@@ -1,0 +1,232 @@
+substitutions:
+  name: "irsap-vmc-simulator"
+  friendly_name: "IRSAP HRD VMC Simulator"
+  devicename: ${friendly_name}
+
+esphome:
+  name: "${name}"
+  friendly_name: "${friendly_name}"
+  includes:
+    - irsap_vmc_modbus_server.h
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+packages:
+  wifi: !include common/wifi.yaml
+  device_base: !include common/device_base.yaml
+
+time:
+  - platform: homeassistant
+    id: ha_time
+    on_time:
+      - seconds: 0
+        then:
+          - lambda: |-
+              auto t = id(ha_time).now();
+              if (t.is_valid()) {
+                get_irsap_vmc_server().update_rtc(
+                  t.day_of_month, t.month, t.year, t.hour, t.minute, t.day_of_week
+                );
+              }
+
+globals:
+  - id: auto_physics_enabled
+    type: bool
+    restore_value: true
+    initial_value: "true"
+
+# Loop principale del Server Modbus TCP (porta 502, Slave ID 1) + fisica termica
+interval:
+  - interval: 20ms
+    then:
+      - lambda: |-
+          get_irsap_vmc_server().loop();
+
+  - interval: 2s
+    then:
+      - lambda: |-
+          get_irsap_vmc_server().simulate_physics(id(auto_physics_enabled));
+
+# =============================================================================
+# Controlli locali su ESPHome per testare/simulare la VMC in tempo reale
+# =============================================================================
+switch:
+  - platform: template
+    name: "Sim VMC Accesa"
+    icon: "mdi:power"
+    optimistic: true
+    lambda: |-
+      return get_irsap_vmc_server().get_reg(IrsapVmcModbusServer::REG_ON_OFF) != 0;
+    turn_on_action:
+      - lambda: |-
+          get_irsap_vmc_server().set_reg(IrsapVmcModbusServer::REG_ON_OFF, 1);
+    turn_off_action:
+      - lambda: |-
+          get_irsap_vmc_server().set_reg(IrsapVmcModbusServer::REG_ON_OFF, 0);
+
+  - platform: template
+    name: "Sim Modalita Estate"
+    icon: "mdi:snowflake"
+    optimistic: true
+    lambda: |-
+      return get_irsap_vmc_server().get_reg(IrsapVmcModbusServer::REG_ESTATE_INVERNO) != 0;
+    turn_on_action:
+      - lambda: |-
+          get_irsap_vmc_server().set_reg(IrsapVmcModbusServer::REG_ESTATE_INVERNO, 1);
+    turn_off_action:
+      - lambda: |-
+          get_irsap_vmc_server().set_reg(IrsapVmcModbusServer::REG_ESTATE_INVERNO, 0);
+
+  - platform: template
+    name: "Sim Allarme Generale"
+    icon: "mdi:alert"
+    optimistic: true
+    lambda: |-
+      return get_irsap_vmc_server().get_reg(IrsapVmcModbusServer::REG_ALLARME_GENERALE) != 0;
+    turn_on_action:
+      - lambda: |-
+          get_irsap_vmc_server().set_reg(IrsapVmcModbusServer::REG_ALLARME_GENERALE, 1);
+    turn_off_action:
+      - lambda: |-
+          get_irsap_vmc_server().set_reg(IrsapVmcModbusServer::REG_ALLARME_GENERALE, 0);
+
+  - platform: template
+    name: "Sim Fisica Termica Automatica"
+    icon: "mdi:thermometer-auto"
+    optimistic: true
+    lambda: |-
+      return id(auto_physics_enabled);
+    turn_on_action:
+      - lambda: |-
+          id(auto_physics_enabled) = true;
+    turn_off_action:
+      - lambda: |-
+          id(auto_physics_enabled) = false;
+
+number:
+  - platform: template
+    name: "Sim Temp Ripresa"
+    unit_of_measurement: "°C"
+    min_value: 5.0
+    max_value: 35.0
+    step: 0.5
+    mode: box
+    update_interval: 2s
+    lambda: |-
+      return get_irsap_vmc_server().get_signed(IrsapVmcModbusServer::REG_TEMP_RIPRESA) / 10.0f;
+    set_action:
+      - lambda: |-
+          get_irsap_vmc_server().set_signed(IrsapVmcModbusServer::REG_TEMP_RIPRESA, static_cast<int16_t>(roundf(x * 10.0f)));
+
+  - platform: template
+    name: "Sim Temp Aria Esterna"
+    unit_of_measurement: "°C"
+    min_value: -15.0
+    max_value: 45.0
+    step: 0.5
+    mode: box
+    update_interval: 2s
+    lambda: |-
+      return get_irsap_vmc_server().get_signed(IrsapVmcModbusServer::REG_TEMP_ARIA_ESTERNA) / 10.0f;
+    set_action:
+      - lambda: |-
+          get_irsap_vmc_server().set_signed(IrsapVmcModbusServer::REG_TEMP_ARIA_ESTERNA, static_cast<int16_t>(roundf(x * 10.0f)));
+
+  - platform: template
+    name: "Sim Umidita Ripresa"
+    unit_of_measurement: "%"
+    min_value: 10
+    max_value: 95
+    step: 1
+    mode: box
+    update_interval: 2s
+    lambda: |-
+      return static_cast<float>(get_irsap_vmc_server().get_reg(IrsapVmcModbusServer::REG_UMIDITA_RIPRESA));
+    set_action:
+      - lambda: |-
+          get_irsap_vmc_server().set_reg(IrsapVmcModbusServer::REG_UMIDITA_RIPRESA, static_cast<uint16_t>(roundf(x)));
+
+  - platform: template
+    name: "Sim Qualita Aria"
+    min_value: 0
+    max_value: 2000
+    step: 10
+    mode: box
+    update_interval: 2s
+    lambda: |-
+      return static_cast<float>(get_irsap_vmc_server().get_reg(IrsapVmcModbusServer::REG_QUALITA_ARIA));
+    set_action:
+      - lambda: |-
+          get_irsap_vmc_server().set_reg(IrsapVmcModbusServer::REG_QUALITA_ARIA, static_cast<uint16_t>(roundf(x)));
+
+  - platform: template
+    name: "Sim Velocita Rinnovo"
+    min_value: 1
+    max_value: 3
+    step: 1
+    mode: slider
+    update_interval: 2s
+    lambda: |-
+      return static_cast<float>(get_irsap_vmc_server().get_reg(IrsapVmcModbusServer::REG_VEL_RINNOVO));
+    set_action:
+      - lambda: |-
+          get_irsap_vmc_server().set_reg(IrsapVmcModbusServer::REG_VEL_RINNOVO, static_cast<uint16_t>(roundf(x)));
+
+  - platform: template
+    name: "Sim Velocita Espulsione"
+    min_value: 1
+    max_value: 3
+    step: 1
+    mode: slider
+    update_interval: 2s
+    lambda: |-
+      return static_cast<float>(get_irsap_vmc_server().get_reg(IrsapVmcModbusServer::REG_VEL_ESPULSIONE));
+    set_action:
+      - lambda: |-
+          get_irsap_vmc_server().set_reg(IrsapVmcModbusServer::REG_VEL_ESPULSIONE, static_cast<uint16_t>(roundf(x)));
+
+sensor:
+  - platform: template
+    name: "Sim Temp Immissione"
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    device_class: temperature
+    update_interval: 2s
+    lambda: |-
+      return get_irsap_vmc_server().get_signed(IrsapVmcModbusServer::REG_TEMP_IMMISSIONE) / 10.0f;
+
+  - platform: template
+    name: "Sim Temp Espulsione"
+    unit_of_measurement: "°C"
+    accuracy_decimals: 1
+    device_class: temperature
+    update_interval: 2s
+    lambda: |-
+      return get_irsap_vmc_server().get_signed(IrsapVmcModbusServer::REG_TEMP_ESPULSIONE) / 10.0f;
+
+  - platform: template
+    name: "Sim Modbus Richieste"
+    icon: "mdi:counter"
+    accuracy_decimals: 0
+    update_interval: 2s
+    lambda: |-
+      return static_cast<float>(get_irsap_vmc_server().request_count());
+
+  - platform: template
+    name: "Sim Modbus Client Connessi"
+    icon: "mdi:lan-connect"
+    accuracy_decimals: 0
+    update_interval: 2s
+    lambda: |-
+      return static_cast<float>(get_irsap_vmc_server().connected_clients());
+
+button:
+  - platform: template
+    name: "Sim Reset Registri Default"
+    icon: "mdi:restore"
+    on_press:
+      - lambda: |-
+          get_irsap_vmc_server().init_default_registers();
